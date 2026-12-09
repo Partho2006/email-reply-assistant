@@ -64,3 +64,13 @@ The header badge shows **AI ready**, **No API key** or **Backend offline** so yo
 
 * Gmail and Outlook change their DOM often. All selectors live in `frontend/src/extension/domAdapters.ts`.
 * Insert places the draft at the start of the compose body, so quoted replies and signatures are kept.
+
+## Features
+
+**Website:** AI email generator · voice-to-email (Chrome/Edge) · reply mode with summarizer and one-click smart replies · document-to-email (PDF, image, text) · personal writing profile (header → person icon) · history and templates.
+
+**Chrome extension:** quick generator popup · Gmail/Outlook inline button · **Instant reply** (reads the open email and writes the reply) · select text → rewrite toolbar (Gmail/Outlook) · voice input · quick templates and tone switcher.
+
+Voice input uses the browser's speech recognition, which sends audio to Google's speech service. In the extension, the first use needs a one-time microphone permission: the mic button offers "Open a tab to allow the microphone".
+
+Not built yet: Gmail integration (sign-in, inbox list, save drafts).

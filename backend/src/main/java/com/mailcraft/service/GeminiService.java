@@ -2,6 +2,7 @@ package com.mailcraft.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mailcraft.config.DotEnv;
 import com.mailcraft.dto.GenerateRequest;
@@ -169,7 +170,16 @@ public class GeminiService {
         root.putObject("systemInstruction").putArray("parts").addObject().put("text", req.system());
         ObjectNode user = root.putArray("contents").addObject();
         user.put("role", "user");
-        user.putArray("parts").addObject().put("text", req.prompt());
+        ArrayNode parts = user.putArray("parts");
+        if (req.attachments() != null) {
+            // Documents first, then the instruction text (Gemini's recommended order).
+            for (GenerateRequest.Attachment file : req.attachments()) {
+                parts.addObject().putObject("inlineData")
+                        .put("mimeType", file.mimeType())
+                        .put("data", file.data());
+            }
+        }
+        parts.addObject().put("text", req.prompt());
         // No temperature / sampling parameters: newer Gemini models ignore them or reject them.
         return mapper.writeValueAsString(root);
     }

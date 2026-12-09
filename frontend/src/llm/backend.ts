@@ -4,6 +4,7 @@ export interface StreamParams {
   system: string;
   prompt: string;
   signal: AbortSignal;
+  attachments?: { mimeType: string; data: string }[];
 }
 
 export interface BackendParams extends StreamParams {
@@ -24,7 +25,7 @@ export async function* streamBackend(p: BackendParams): AsyncGenerator<string> {
       method: 'POST',
       signal: p.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ system: p.system, prompt: p.prompt }),
+      body: JSON.stringify({ system: p.system, prompt: p.prompt, attachments: p.attachments?.length ? p.attachments : undefined }),
     });
   } catch (error) {
     if (p.signal.aborted) throw error;

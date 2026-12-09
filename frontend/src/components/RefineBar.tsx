@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Briefcase, Languages, SpellCheck, Undo2, Zap } from 'lucide-react';
-import { LANGUAGES, REFINES } from '../constants';
-import type { RefineAction } from '../types';
+import { Briefcase, Languages, Palette, SpellCheck, Undo2, Zap } from 'lucide-react';
+import { LANGUAGES, REFINES, TONES } from '../constants';
+import type { RefineAction, RefineOptions } from '../types';
 
 interface Props {
   disabled: boolean;
   canUndo: boolean;
-  onRefine: (action: RefineAction, language?: string) => void;
+  onRefine: (action: RefineAction, options?: RefineOptions) => void;
   onUndo: () => void;
 }
 
@@ -16,10 +16,11 @@ const ICONS: Record<RefineAction, JSX.Element> = {
   grammar: <SpellCheck size={13} />,
   translate: <Languages size={13} />,
   formal: <Briefcase size={13} />,
+  tone: <Palette size={13} />,
 };
 
 export function RefineBar({ disabled, canUndo, onRefine, onUndo }: Props) {
-  const [picking, setPicking] = useState(false);
+  const [picker, setPicker] = useState<'language' | 'tone' | null>(null);
 
   return (
     <div className="flex flex-col gap-2">
@@ -29,11 +30,11 @@ export function RefineBar({ disabled, canUndo, onRefine, onUndo }: Props) {
             key={action.id}
             type="button"
             disabled={disabled}
-            aria-expanded={action.id === 'translate' ? picking : undefined}
+            aria-expanded={action.id === 'translate' ? picker === 'language' : undefined}
             onClick={() => {
-              if (action.id === 'translate') setPicking((open) => !open);
+              if (action.id === 'translate') setPicker((open) => (open === 'language' ? null : 'language'));
               else {
-                setPicking(false);
+                setPicker(null);
                 onRefine(action.id);
               }
             }}
@@ -43,6 +44,10 @@ export function RefineBar({ disabled, canUndo, onRefine, onUndo }: Props) {
             {action.label}
           </button>
         ))}
+        <button type="button" disabled={disabled} aria-expanded={picker === 'tone'} onClick={() => setPicker((open) => (open === 'tone' ? null : 'tone'))} className="btn-ghost">
+          {ICONS.tone}
+          Switch tone
+        </button>
         {canUndo && (
           <button type="button" onClick={onUndo} disabled={disabled} className="btn-ghost ml-auto text-slate-400">
             <Undo2 size={13} /> Undo
@@ -51,7 +56,7 @@ export function RefineBar({ disabled, canUndo, onRefine, onUndo }: Props) {
       </div>
 
       <AnimatePresence initial={false}>
-        {picking && (
+        {picker && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -60,18 +65,21 @@ export function RefineBar({ disabled, canUndo, onRefine, onUndo }: Props) {
             className="overflow-hidden"
           >
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {LANGUAGES.map((language) => (
+              {(picker === 'language'
+                ? LANGUAGES.map((language) => ({ key: language, label: language, run: () => onRefine('translate', { language }) }))
+                : TONES.map((tone) => ({ key: tone.id, label: tone.label, run: () => onRefine('tone', { tone: tone.id }) }))
+              ).map((item) => (
                 <button
-                  key={language}
+                  key={item.key}
                   type="button"
                   disabled={disabled}
                   onClick={() => {
-                    setPicking(false);
-                    onRefine('translate', language);
+                    setPicker(null);
+                    item.run();
                   }}
                   className="rounded-md border border-white/[0.08] px-2.5 py-1 text-xs text-slate-300 transition hover:border-electric/60 hover:text-slate-50"
                 >
-                  {language}
+                  {item.label}
                 </button>
               ))}
             </div>

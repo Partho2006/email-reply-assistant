@@ -1,23 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { History, Settings as SettingsIcon, X } from 'lucide-react';
+import { History, Settings as SettingsIcon, UserRound, X } from 'lucide-react';
 import clsx from 'clsx';
-import { DEFAULT_INPUTS, DEFAULT_SETTINGS, HISTORY_LIMIT, SETTINGS_VERSION } from './constants';
+import { DEFAULT_INPUTS, DEFAULT_PROFILE, DEFAULT_SETTINGS, HISTORY_LIMIT } from './constants';
 import { HistoryPanel } from './components/HistoryPanel';
 import { InputStudio } from './components/InputStudio';
 import { Logo } from './components/Logo';
 import { OutputCanvas } from './components/OutputCanvas';
+import { ProfileModal } from './components/ProfileModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useToast } from './components/Toast';
 import { IconButton } from './components/ui';
-import { closeDrawer } from './extension/bridge';
+import { closeDrawer, readCurrentThread } from './extension/bridge';
 import { useCompact } from './hooks/useCompact';
 import { useBackendStatus, type BackendStatus } from './hooks/useBackendStatus';
 import { useGenerator } from './hooks/useGenerator';
+import { useSummarizer } from './hooks/useSummarizer';
 import { usePersisted } from './hooks/usePersisted';
-import { isDrawer } from './lib/env';
+import { isDrawer, isInstant } from './lib/env';
+import { normalizeSettings } from './lib/settings';
 import { uid } from './lib/utils';
-import type { ComposeInputs, HistoryItem, RefineAction, Settings, Tab, Template } from './types';
+import type { Attachment, ComposeInputs, HistoryItem, Length, Profile, RefineAction, RefineOptions, Settings, Tab, Template, Tone } from './types';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'compose', label: 'Compose' },
@@ -42,13 +45,12 @@ export default function App() {
   const toast = useToast();
   const compact = useCompact();
 
-  const [savedSettings, setSettings] = usePersisted<Settings>('mc:settings', DEFAULT_SETTINGS);
-  // Older saves may hold a browser-side Gemini key or Demo mode. Settings from before v2 are reset to the AI backend.
-  const settings: Settings =
-    savedSettings.version === SETTINGS_VERSION
-      ? { ...DEFAULT_SETTINGS, ...savedSettings }
-      : { ...DEFAULT_SETTINGS, backendUrl: savedSettings.backendUrl || DEFAULT_SETTINGS.backendUrl };
-  const [savedInputs, setInputs] = usePersisted<ComposeInputs>('mc:inputs', DEFAULT_INPUTS);
+  const [savedSettings, setSettings, settingsReady] = usePersisted<Settings>('mc:settings', DEFAULT_SETTINGS);
+  const settings = normalizeSettings(savedSettings);
+  const [savedProfile, setProfile, profileReady] = usePersisted<Profile>('mc:profile', DEFAULT_PROFILE);
+  const profile: Profile = { ...DEFAULT_PROFILE, ...savedProfile };
+  const [voiceAuto, setVoiceAuto] = usePersisted<boolean>('mc:voiceAuto', true);
+  const [savedInputs, setInputs, inputsReady] = usePersisted<ComposeInputs>('mc:inputs', DEFAULT_INPUTS);
   const inputs = { ...DEFAULT_INPUTS, ...savedInputs };
   const [history, setHistory] = usePersisted<HistoryItem[]>('mc:history', []);
   const [templates, setTemplates] = usePersisted<Template[]>('mc:templates', []);
@@ -56,34 +58,94 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('compose');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
 
   const backend = useBackendStatus(settings);
   const refreshBackend = backend.refresh;
   const gen = useGenerator(settings);
+  const summarizer = useSummarizer(settings);
   const busy = gen.status === 'thinking' || gen.status === 'streaming';
 
-  const generate = useCallback(async () => {
-    if (busy) return;
-    const hasPrompt = inputs.mode === 'reply' ? inputs.emailToReply.trim() : inputs.context.trim();
-    if (!hasPrompt) {
-      toast(inputs.mode === 'reply' ? 'Paste the email you want to reply to first.' : 'Add a few notes first.', 'info');
-      return;
-    }
-    setTab('refine');
-    const result = await gen.run({ kind: 'generate', inputs });
-    if (!result) refreshBackend();
-    if (result) {
-      const id = uid();
-      setCurrentId(id);
-      setHistory((h) => [{ id, createdAt: Date.now(), inputs, draft: result }, ...h].slice(0, HISTORY_LIMIT));
-    }
-  }, [refreshBackend, busy, gen, inputs, setHistory, toast]);
+  const generate = useCallback(
+    async (override?: ComposeInputs) => {
+      if (busy) return;
+      const run = override ?? inputs;
+      const hasPrompt = run.mode === 'reply' ? run.emailToReply.trim() : run.context.trim() || attachment;
+      if (!hasPrompt) {
+        toast(run.mode === 'reply' ? 'Paste the email you want to reply to first.' : 'Add a few notes first.', 'info');
+        return;
+      }
+      if (settings.provider === 'mock' && run.mode === 'compose' && attachment?.data) {
+        toast('Reading PDFs and images needs the AI backend. Switch from Demo mode in Settings.', 'info');
+        return;
+      }
+      setTab('refine');
+      const result = await gen.run({
+        kind: 'generate',
+        inputs: run,
+        profile,
+        attachments: run.mode === 'compose' && attachment ? [attachment] : undefined,
+      });
+      if (!result) refreshBackend();
+      if (result) {
+        const id = uid();
+        setCurrentId(id);
+        setHistory((h) => [{ id, createdAt: Date.now(), inputs: run, draft: result }, ...h].slice(0, HISTORY_LIMIT));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [refreshBackend, busy, gen, inputs, attachment, settings.provider, savedProfile, setHistory, toast],
+  );
 
-  const refine = async (action: RefineAction, language?: string) => {
-    const result = await gen.run({ kind: 'refine', action, draft: gen.draft, language });
+  const refine = async (action: RefineAction, options?: RefineOptions) => {
+    const result = await gen.run({ kind: 'refine', action, draft: gen.draft, options, profile });
     if (result && currentId) setHistory((h) => h.map((item) => (item.id === currentId ? { ...item, draft: result } : item)));
   };
+
+  /** Voice-to-email: the transcript becomes the notes (or reply instructions), then the email is written. */
+  const handleVoice = (text: string) => {
+    const field = inputs.mode === 'reply' ? 'replyInstructions' : 'context';
+    const existing = inputs[field].trimEnd();
+    const next: ComposeInputs = { ...inputs, [field]: existing ? `${existing} ${text}` : text };
+    setInputs(next);
+    if (voiceAuto) void generate(next);
+  };
+
+  const smartReply = (instruction: string) => {
+    const next: ComposeInputs = { ...inputs, mode: 'reply', replyInstructions: instruction };
+    setInputs(next);
+    void generate(next);
+  };
+
+  const quickTemplate = (t: { tone: Tone; length: Length; context: string }) => {
+    setInputs({ ...inputs, mode: 'compose', tone: t.tone, length: t.length, context: t.context });
+  };
+
+  /** Extension: read the open email and write a reply in one click. */
+  const instantReply = useCallback(async () => {
+    try {
+      const text = await readCurrentThread();
+      if (!text.trim()) {
+        toast('No email found on this tab. Open a message first.', 'info');
+        return;
+      }
+      const next: ComposeInputs = { ...inputs, mode: 'reply', emailToReply: text, replyInstructions: '' };
+      setInputs(next);
+      await generate(next);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not read this tab.', 'error');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputs, generate, toast]);
+
+  const instantStarted = useRef(false);
+  useEffect(() => {
+    if (!isInstant || instantStarted.current || !settingsReady || !inputsReady || !profileReady) return;
+    instantStarted.current = true;
+    void instantReply();
+  }, [settingsReady, inputsReady, profileReady, instantReply]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -137,6 +199,16 @@ export default function App() {
       onGenerate={() => void generate()}
       onStop={gen.stop}
       onSaveTemplate={saveTemplate}
+      templates={templates}
+      autoWrite={voiceAuto}
+      onAutoWrite={setVoiceAuto}
+      attachment={attachment}
+      onAttachment={setAttachment}
+      summarizer={summarizer}
+      onVoiceDone={handleVoice}
+      onSmartReply={smartReply}
+      onInstantReply={() => void instantReply()}
+      onQuickTemplate={quickTemplate}
     />
   );
 
@@ -147,7 +219,7 @@ export default function App() {
       error={gen.error}
       canUndo={gen.canUndo}
       onChange={gen.setDraft}
-      onRefine={(a, l) => void refine(a, l)}
+      onRefine={(a, o) => void refine(a, o)}
       onUndo={gen.undo}
     />
   );
@@ -174,6 +246,9 @@ export default function App() {
               <History size={16} />
             </IconButton>
           )}
+          <IconButton label="My writing profile" onClick={() => setProfileOpen(true)}>
+            <UserRound size={16} />
+          </IconButton>
           <IconButton label="Settings" onClick={() => setSettingsOpen(true)}>
             <SettingsIcon size={16} />
           </IconButton>
@@ -250,6 +325,7 @@ export default function App() {
         </div>
       )}
 
+      <ProfileModal open={profileOpen} profile={profile} onSave={setProfile} onClose={() => setProfileOpen(false)} />
       <SettingsModal open={settingsOpen} settings={settings} onSave={setSettings} onClose={() => setSettingsOpen(false)} />
     </div>
   );

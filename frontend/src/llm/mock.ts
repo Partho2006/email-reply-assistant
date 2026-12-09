@@ -116,7 +116,7 @@ const CONTRACTIONS: [RegExp, string][] = [
   [/\bI'll\b|\bI’ll\b/g, 'I will'], [/\bthat's\b|\bthat’s\b/gi, 'that is'], [/\bhere's\b|\bhere’s\b/gi, 'here is'],
 ];
 
-function refineBody(action: Exclude<RefineAction, 'translate'>, body: string): string {
+function refineBody(action: Exclude<RefineAction, 'translate' | 'tone'>, body: string): string {
   switch (action) {
     case 'punchier':
       return body.replace(FILLER, '').replace(/ {2,}/g, ' ').replace(/(^|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
@@ -135,6 +135,9 @@ function refineBody(action: Exclude<RefineAction, 'translate'>, body: string): s
 }
 
 function mockRefine(action: RefineAction, draft: Draft): string {
+  if (action === 'tone') {
+    throw new Error('Demo mode cannot switch tones. Use the AI backend in Settings.');
+  }
   if (action === 'translate') {
     throw new Error('Mock mode cannot translate. Switch to the AI backend in Settings to use Translate.');
   }
@@ -148,5 +151,18 @@ export async function* streamMock(request: LLMRequest, signal: AbortSignal): Asy
   for (let i = 0; i < tokens.length; i += 2) {
     yield tokens.slice(i, i + 2).join('');
     await sleep(18 + Math.random() * 28, signal);
+  }
+}
+
+export async function* streamMockSummary(email: string, signal: AbortSignal): AsyncGenerator<string> {
+  await sleep(500, signal);
+  const text = email.replace(/\s+/g, ' ').trim();
+  const first = text.match(/[^.!?]+[.!?]/)?.[0]?.trim() ?? text.slice(0, 140);
+  const ask = (email.match(/[^.!?\n]*\?/g) ?? []).map((q) => q.trim()).filter(Boolean)[0] ?? 'Nothing specific';
+  const dates = email.match(/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2})\b/gi);
+  const out = `TL;DR: ${first}\nThey want: ${ask}\nDeadlines: ${dates ? [...new Set(dates.map((d) => d.toLowerCase()))].join(', ') : 'None'}\nSuggested next step: Reply to confirm or ask for any missing details.`;
+  for (const token of out.match(/\s+|[^\s]+/g) ?? []) {
+    yield token;
+    await sleep(12, signal);
   }
 }

@@ -5,7 +5,7 @@ import { formatDraft } from '../lib/draft';
 import { isExtension, modKey } from '../lib/env';
 import { insertIntoEmail } from '../extension/bridge';
 import { copyText, wordCount } from '../lib/utils';
-import type { Draft, RefineAction, Status } from '../types';
+import type { Draft, RefineAction, RefineOptions, Status } from '../types';
 import { RefineBar } from './RefineBar';
 import { useToast } from './Toast';
 import { IconButton, Kbd } from './ui';
@@ -16,7 +16,7 @@ interface Props {
   error: string | null;
   canUndo: boolean;
   onChange: (draft: Draft) => void;
-  onRefine: (action: RefineAction, language?: string) => void;
+  onRefine: (action: RefineAction, options?: RefineOptions) => void;
   onUndo: () => void;
 }
 

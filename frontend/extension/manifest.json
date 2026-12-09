@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Mailcraft — AI Email Generator",
-  "version": "1.0.0",
+  "name": "Mailcraft \u2014 AI Email Generator",
+  "version": "1.1.0",
   "description": "Draft, refine and insert emails with AI, right inside Gmail and Outlook.",
   "icons": {
     "16": "icons/icon16.png",
@@ -17,7 +17,11 @@
       "128": "icons/icon128.png"
     }
   },
-  "permissions": ["activeTab", "storage", "scripting"],
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*",
     "http://localhost:8080/*",
@@ -34,13 +38,18 @@
         "https://outlook.office.com/*",
         "https://outlook.office365.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["popup.html", "assets/*"],
+      "resources": [
+        "popup.html",
+        "assets/*"
+      ],
       "matches": [
         "https://mail.google.com/*",
         "https://outlook.live.com/*",
@@ -48,5 +57,8 @@
         "https://outlook.office365.com/*"
       ]
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }
